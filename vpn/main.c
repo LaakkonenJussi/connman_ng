@@ -266,6 +266,8 @@ int main(int argc, char *argv[])
 				CONFIGMAINDIR, strerror(conf_err));
 
 	__connman_inotify_init();
+	__connman_storage_init();
+
 	__connman_agent_init();
 	__vpn_provider_init();
 	__vpn_manager_init();
@@ -292,6 +294,7 @@ int main(int argc, char *argv[])
 	__vpn_manager_cleanup();
 	__vpn_provider_cleanup();
 	__connman_agent_cleanup();
+	__connman_storage_cleanup();
 	__connman_inotify_cleanup();
 	__connman_dbus_cleanup();
 	__connman_log_cleanup(false);
