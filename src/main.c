@@ -97,7 +97,6 @@ static void check_config(GKeyFile *config, const char *file)
 	g_strfreev(keys);
 }
 
-
 static int config_init(const char *file, bool mainconfig, bool append)
 {
 	GKeyFile *config;
@@ -318,14 +317,6 @@ int main(int argc, char *argv[])
 		}
 	}
 
-	if (mkdir(STORAGEDIR, S_IRUSR | S_IWUSR | S_IXUSR |
-				S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH) < 0) {
-		if (errno != EEXIST)
-			perror("Failed to create storage directory");
-	}
-
-	umask(0077);
-
 	main_loop = g_main_loop_new(NULL, FALSE);
 
 	signal = setup_signalfd();
@@ -349,13 +340,27 @@ int main(int argc, char *argv[])
 
 	__connman_dbus_init(conn);
 
-	__connman_inotify_init();
-	__connman_storage_init();
-
 	if (!option_config)
 		config_init(CONFIGMAINFILE, true, false);
 	else
 		config_init(option_config, true, false);
+
+	__connman_inotify_init();
+	__connman_storage_init(connman_setting_get_string(
+						CONF_STORAGE_ROOT),
+				connman_setting_get_fs_mode(
+						CONF_STORAGE_DIR_PERMISSIONS),
+				connman_setting_get_fs_mode(
+						CONF_STORAGE_FILE_PERMISSIONS));
+
+	if (g_mkdir_with_parents(STORAGEDIR,
+			connman_setting_get_fs_mode(
+					CONF_STORAGE_ROOT_PERMISSIONS)) < 0) {
+		if (errno != EEXIST)
+			perror("Failed to create storage directory");
+	}
+
+	umask(connman_setting_get_fs_mode(CONF_UMASK));
 
 	fs_err = util_read_config_files_from(CONFIGMAINDIR, CONFIGSUFFIX,
 				NULL, config_read);
