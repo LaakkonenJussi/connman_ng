@@ -203,30 +203,6 @@ int main(int argc, char *argv[])
 		}
 	}
 
-	if (mkdir(VPN_STATEDIR, S_IRUSR | S_IWUSR | S_IXUSR |
-				S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH) < 0) {
-		if (errno != EEXIST)
-			perror("Failed to create state directory");
-	}
-
-	/*
-	 * At some point the VPN stuff is migrated into VPN_STORAGEDIR
-	 * and this mkdir() call can be removed.
-	 */
-	if (mkdir(STORAGEDIR, S_IRUSR | S_IWUSR | S_IXUSR |
-				S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH) < 0) {
-		if (errno != EEXIST)
-			perror("Failed to create storage directory");
-	}
-
-	if (mkdir(VPN_STORAGEDIR, S_IRUSR | S_IWUSR | S_IXUSR |
-				S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH) < 0) {
-		if (errno != EEXIST)
-			perror("Failed to create VPN storage directory");
-	}
-
-	umask(0077);
-
 	main_loop = g_main_loop_new(NULL, FALSE);
 
 	signal = setup_signalfd();
@@ -255,7 +231,23 @@ int main(int argc, char *argv[])
 		__vpn_settings_init(option_config);
 
 	__connman_inotify_init();
-	__connman_storage_init();
+	__connman_storage_init(__vpn_settings_get_storage_root(),
+			__vpn_settings_get_storage_dir_permissions(),
+			__vpn_settings_get_storage_file_permissions());
+
+	if (g_mkdir_with_parents(VPN_STATEDIR,
+			__vpn_settings_get_storage_dir_permissions()) < 0) {
+		if (errno != EEXIST)
+			perror("Failed to create state directory");
+	}
+
+	if (g_mkdir_with_parents(VPN_STORAGEDIR,
+			__vpn_settings_get_storage_dir_permissions()) < 0) {
+		if (errno != EEXIST)
+			perror("Failed to create VPN storage directory");
+	}
+
+	umask(__vpn_settings_get_umask());
 
 	__connman_agent_init();
 	__vpn_provider_init();
