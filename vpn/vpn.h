@@ -117,6 +117,13 @@ bool __vpn_config_get_boolean(GKeyFile *key_file, const char *group_name,
 
 int __vpn_settings_init(const char *file, const char *dir);
 int __vpn_settings_process_config(const char *configfile);
+
+#ifndef VPN_STATEDIR
+#define VPN_STATEDIR vpn_settings_get_state_dir()
+#endif
+
+const char *vpn_settings_get_state_dir(void);
+
 void __vpn_settings_cleanup(void);
 GKeyFile *__vpn_settings_load_config(const char *file);
 unsigned int __vpn_settings_get_timeout_inputreq(void);
