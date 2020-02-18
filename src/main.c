@@ -281,6 +281,13 @@ static GOptionEntry options[] = {
 	{ NULL },
 };
 
+static struct connman_storage_callbacks storage_callbacks = {
+	.pre =		__connman_technology_disable_all,
+	.unload =	__connman_service_unload_services,
+	.load =		__connman_service_load_services,
+	.post =		__connman_technology_enable_from_config,
+};
+
 int main(int argc, char *argv[])
 {
 	GOptionContext *context;
@@ -353,11 +360,14 @@ int main(int argc, char *argv[])
 				connman_setting_get_fs_mode(
 						CONF_STORAGE_FILE_PERMISSIONS));
 
-	if (g_mkdir_with_parents(STORAGEDIR,
-			connman_setting_get_fs_mode(
-					CONF_STORAGE_ROOT_PERMISSIONS)) < 0) {
-		if (errno != EEXIST)
-			perror("Failed to create storage directory");
+	if (__connman_storage_create_dir(STORAGEDIR,
+				connman_setting_get_fs_mode(
+					CONF_STORAGE_DIR_PERMISSIONS)) {
+		connman_error("failed to create storage directory");
+	} else {
+		if (__connman_storage_register_dbus(STORAGE_DIR_TYPE_MAIN,
+					&storage_callbacks))
+			connman_error("failed to register storage D-Bus");
 	}
 
 	umask(connman_setting_get_fs_mode(CONF_UMASK));
