@@ -380,6 +380,8 @@ int main(int argc, char *argv[])
 				CONFIGMAINDIR, strerror(-fs_err));
 
 	__connman_setting_log();
+
+	__connman_login_manager_init();
 	__connman_util_init();
 	__connman_technology_init();
 	__connman_notifier_init();
@@ -466,6 +468,7 @@ int main(int argc, char *argv[])
 	__connman_ipconfig_cleanup();
 	__connman_notifier_cleanup();
 	__connman_technology_cleanup();
+	__connman_login_manager_cleanup();
 	__connman_storage_cleanup();
 	__connman_inotify_cleanup();
 
