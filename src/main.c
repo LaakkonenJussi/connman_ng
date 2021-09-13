@@ -361,10 +361,24 @@ int main(int argc, char *argv[])
 				connman_setting_get_fs_mode(
 						CONF_STORAGE_FILE_PERMISSIONS));
 
-	if (__connman_storage_create_dir(STORAGEDIR,
+	fs_err = __connman_storage_create_dir(connman_setting_get_string(
+						CONF_STORAGE_ROOT),
 				connman_setting_get_fs_mode(
-					CONF_STORAGE_DIR_PERMISSIONS)) {
-		connman_error("failed to create storage directory");
+						CONF_STORAGE_ROOT_PERMISSIONS));
+	if (fs_err)
+		connman_error("failed to create storage root %s: %s "
+					"settings cannot be saved.",
+					connman_setting_get_string(
+							CONF_STORAGE_ROOT),
+					strerror(-fs_err));
+
+	fs_err = __connman_storage_create_dir(STORAGEDIR,
+				connman_setting_get_fs_mode(
+					CONF_STORAGE_DIR_PERMISSIONS));
+	if (fs_err) {
+		connman_error("failed to create storage directory %s: %s "
+					"settings cannot be saved",
+					STORAGEDIR, strerror(-fs_err));
 	} else {
 		if (__connman_storage_register_dbus(STORAGE_DIR_TYPE_MAIN,
 					&storage_callbacks))
