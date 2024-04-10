@@ -43,6 +43,7 @@ static struct {
 	unsigned int timeout_inputreq;
 	char *storage_root;
 	char *state_dir;
+	char *user_storage_dir;
 	mode_t storage_dir_permissions;
 	mode_t storage_file_permissions;
 	mode_t umask;
@@ -55,6 +56,7 @@ static struct {
 	.timeout_inputreq		= DEFAULT_INPUT_REQUEST_TIMEOUT,
 	.storage_root			= NULL,
 	.state_dir			= NULL,
+	.user_storage_dir		= NULL,
 	.storage_dir_permissions	= DEFAULT_STORAGE_DIR_PERMISSIONS,
 	.storage_file_permissions	= DEFAULT_STORAGE_FILE_PERMISSIONS,
 	.umask				= DEFAULT_UMASK,
@@ -86,6 +88,13 @@ const char *__vpn_settings_get_storage_root()
 	return connman_vpn_settings.storage_root ?
 				connman_vpn_settings.storage_root :
 				DEFAULT_STORAGE_ROOT;
+}
+
+const char *__vpn_settings_get_user_storage_dir()
+{
+	return connman_vpn_settings.user_storage_dir ?
+				connman_vpn_settings.user_storage_dir :
+				DEFAULT_USER_STORAGE;
 }
 
 mode_t __vpn_settings_get_storage_dir_permissions()
@@ -297,6 +306,8 @@ static void parse_config(GKeyFile *config, const char *file)
 						"StorageRoot");
 	connman_vpn_settings.state_dir = get_string(config, group,
 						"StateDirectory");
+	connman_vpn_settings.user_storage_dir = get_string(config, group,
+						"UserStorage");
 
 	get_perm(config, group, "StorageDirPermissions",
 				&connman_vpn_settings.storage_dir_permissions);
@@ -405,10 +416,11 @@ GKeyFile *__vpn_settings_load_config(const char *file)
 								err->message);
 		}
 
-		g_error_free(err);
 		g_key_file_unref(keyfile);
-		return NULL;
+		keyfile = NULL;
 	}
+
+	g_clear_error(&err);
 
 	return keyfile;
 }
@@ -441,6 +453,9 @@ void __vpn_settings_cleanup()
 {
 	g_free(connman_vpn_settings.storage_root);
 	connman_vpn_settings.storage_root = NULL;
+
+	g_free(connman_vpn_settings.user_storage_dir);
+	connman_vpn_settings.user_storage_dir = NULL;
 
 	g_free(connman_vpn_settings.state_dir);
 	connman_vpn_settings.state_dir = NULL;
