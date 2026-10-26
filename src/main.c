@@ -356,6 +356,8 @@ int main(int argc, char *argv[])
 	__connman_inotify_init();
 	__connman_storage_init(connman_setting_get_string(
 						CONF_STORAGE_ROOT),
+				connman_setting_get_string(
+						CONF_USER_STORAGE_DIR),
 				connman_setting_get_fs_mode(
 						CONF_STORAGE_DIR_PERMISSIONS),
 				connman_setting_get_fs_mode(
