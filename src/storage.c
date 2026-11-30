@@ -326,6 +326,70 @@ static const char *storagedir_for(const char *name)
 	return NULL;
 }
 
+static struct passwd *check_user(uid_t uid, int *err, bool *system_user);
+
+static int storage_change_effective_user(uid_t new, uid_t *old)
+{
+	int err;
+	struct passwd *pwd;
+	uid_t old_euid;
+	gid_t old_egid;
+	gid_t new_egid;
+
+	old_euid = geteuid();
+	old_egid = getegid();
+
+	/* Get the user's group id with getpwuid(). */
+	pwd = check_user(new, &err, NULL);
+	if (!pwd) {
+		DBG("user %u not found: %d", new, err);
+		return err ? -err : -EINVAL;
+	}
+
+	new_egid = pwd->pw_gid;
+
+	/* When changing from root to user first change gid, then uid. */
+	if (old) {
+		if (setegid(new_egid) < 0) {
+			connman_warn("setegid() to %u failed %d",
+							new_egid, -errno);
+			return -errno;
+		}
+
+		if (seteuid(new) < 0) {
+			connman_warn("seteuid() to %u failed %d, rollback to "
+							"gid %u",
+							new, -errno, old_euid);
+			err = -errno;
+
+			if (setegid(old_egid) < 0) {
+				connman_warn("revert back to gid %u failed",
+							old_egid);
+				return -errno;
+			}
+
+			return err;
+		}
+
+		*old = old_euid;
+	/* When changing to root, first set uid to make gid change possible. */
+	} else {
+		if (seteuid(new) < 0) {
+			connman_warn("seteuid() failed %d, cannot change to %u",
+							-errno, new);
+			return -errno;
+		}
+
+		if (setegid(new_egid) < 0) {
+			connman_warn("setegid() failed %d, cannot change to %u",
+							-errno, new_egid);
+			return -errno;
+		}
+	}
+
+	return 0;
+}
+
 static gint storage_subdir_cmp(gconstpointer a, gconstpointer b)
 {
 	const struct storage_subdir *d1 = a;
@@ -956,6 +1020,7 @@ int __connman_storage_save_global(GKeyFile *keyfile)
 {
 	gchar *pathname;
 	int ret;
+	uid_t old_euid = 0;
 
 	if (!keyfile)
 		return -EINVAL;
@@ -965,9 +1030,26 @@ int __connman_storage_save_global(GKeyFile *keyfile)
 	if (!pathname)
 		return -ENOMEM;
 
+	if (USER_STORAGEDIR && storage.current_uid) {
+		old_euid = geteuid();
+		ret = storage_change_effective_user(storage.current_uid,
+							&old_euid);
+		if (ret) {
+			connman_error("failed to change to uid %u",
+						storage.current_uid);
+			return ret;
+		}
+	}
+
 	ret = storage_save(keyfile, pathname);
 
 	g_free(pathname);
+
+	if (USER_STORAGEDIR && storage.current_uid) {
+		if (storage_change_effective_user(old_euid, NULL) < 0)
+			connman_error("failed to change back to uid %u",
+						old_euid);
+	}
 
 	return ret;
 }
@@ -1187,6 +1269,8 @@ int __connman_storage_save_service(GKeyFile *keyfile, const char *service_id)
 	gchar *pathname;
 	gchar *dirname;
 	const char *storagedir;
+	bool user_service;
+	uid_t old_euid = 0;
 
 	if (!keyfile || !service_id_is_valid(service_id))
 		return -EINVAL;
@@ -1205,12 +1289,24 @@ int __connman_storage_save_service(GKeyFile *keyfile, const char *service_id)
 		return -ENOMEM;
 	}
 
+	user_service = is_user_wifi(service_id) && storage.current_uid;
+	if (user_service) {
+		err = storage_change_effective_user(storage.current_uid,
+							&old_euid);
+		if (err) {
+			connman_error("failed to change to uid %u",
+							storage.current_uid);
+			return err;
+		}
+	}
+
 	/* Returns 0 on both dir exists or is created */
-	if (g_mkdir_with_parents(dirname, STORAGE_DIR_MODE)) {
+	if (__connman_storage_create_dir(dirname, STORAGE_DIR_MODE)) {
 		connman_error("Cannot create dir for service %s, error %s",
 						dirname, strerror(errno));
 		g_free(dirname);
-		return -errno;
+		err = -errno;
+		goto out;
 	}
 
 	DBG("Created dir %s", dirname);
@@ -1222,6 +1318,13 @@ int __connman_storage_save_service(GKeyFile *keyfile, const char *service_id)
 	err = storage_save(keyfile, pathname);
 
 	g_free(pathname);
+
+out:
+	if (user_service) {
+		if (storage_change_effective_user(old_euid, NULL) < 0)
+			connman_error("failed to change back to uid %u",
+							old_euid);
+	}
 
 	return err;
 }
@@ -1399,6 +1502,8 @@ int __connman_storage_save_provider(GKeyFile *keyfile, const char *identifier)
 	gchar *id;
 	const char *storagedir;
 	int err;
+	bool user_service;
+	uid_t old_euid = 0;
 
 	if (!keyfile || !identifier || !*identifier)
 		return -EINVAL;
@@ -1415,18 +1520,33 @@ int __connman_storage_save_provider(GKeyFile *keyfile, const char *identifier)
 	}
 
 	dirname = g_build_filename(storagedir, id, NULL);
-	g_free(id);
-
 	if (!dirname) {
 		connman_error("provider is not saved, no dirname");
+		g_free(id);
 		return -ENOMEM;
 	}
 
+	user_service = is_user_vpn(id) && storage.current_uid;
+	if (user_service) {
+		err = storage_change_effective_user(storage.current_uid,
+							&old_euid);
+		if (err) {
+			connman_error("failed to change to uid %u",
+							storage.current_uid);
+			g_free(dirname);
+			g_free(id);
+			return err;
+		}
+	}
+
+	g_free(id);
+
 	/* Returns 0 on both dir created or the dir already existed */
-	if (g_mkdir_with_parents(dirname, MODE)) {
+	if (__connman_storage_create_dir(dirname, MODE)) {
 		connman_error("Cannot create %s: %s", dirname, strerror(errno));
 		g_free(dirname);
-		return -errno;
+		err = -errno;
+		goto out;
 	}
 
 	DBG("Created dir %s", dirname);
@@ -1437,6 +1557,13 @@ int __connman_storage_save_provider(GKeyFile *keyfile, const char *identifier)
 	err = storage_save(keyfile, pathname);
 
 	g_free(pathname);
+
+out:
+	if (user_service) {
+		if (storage_change_effective_user(old_euid, NULL) < 0)
+			connman_error("failed to change back to uid %u",
+							old_euid);
+	}
 
 	return err;
 }
@@ -1952,8 +2079,7 @@ mode_t __connman_storage_file_mode(void)
 	return storage_file_mode;
 }
 
-static struct passwd *check_user(uid_t uid, int *err,
-							bool *system_user)
+static struct passwd *check_user(uid_t uid, int *err, bool *system_user)
 {
 	const char *shell;
 	struct passwd *pwd;
@@ -1970,7 +2096,9 @@ static struct passwd *check_user(uid_t uid, int *err,
 		if (!errno)
 			DBG("uid \"%d\" does not exist", uid);
 
-		*system_user = false;
+		if (system_user)
+			*system_user = false;
+
 		goto out;
 	}
 
@@ -1990,14 +2118,18 @@ static struct passwd *check_user(uid_t uid, int *err,
 		DBG("invalid user %d:%s login shell %s", uid, pwd->pw_name,
 					pwd->pw_shell);
 		pwd = NULL;
-		*system_user = false;
+
+		if (system_user)
+			*system_user = false;
+
 		goto out;
 	}
 
-	*system_user = pwd->pw_uid == 0 || pwd->pw_uid == geteuid();
-
-	DBG("\"%d:%s\" is %s user", uid, pwd->pw_name,
-				*system_user ? "system" : "regular");
+	if (system_user) {
+		*system_user = pwd->pw_uid == 0 || pwd->pw_uid == geteuid();
+		DBG("\"%d:%s\" is %s user", uid, pwd->pw_name,
+					*system_user ? "system" : "regular");
+	}
 
 out:
 	*err = errno;
@@ -2006,10 +2138,11 @@ out:
 }
 
 static int set_user_dir(const char *root, enum connman_storage_dir_type type,
-			bool prepare_only)
+			uid_t euid, bool prepare_only)
 {
 	const char *dir;
 	int err;
+	uid_t old_euid = 0;
 
 	DBG("");
 
@@ -2036,6 +2169,14 @@ static int set_user_dir(const char *root, enum connman_storage_dir_type type,
 		return -EINVAL;
 	}
 
+	if (euid) {
+		err = storage_change_effective_user(euid, &old_euid);
+		if (err) {
+			connman_error("failed to change to uid %u", euid);
+			return err;
+		}
+	}
+
 	err = __connman_storage_create_dir(dir, storage_dir_mode);
 	if (err) {
 		DBG("cannot create connman user storage dir in %s error %s",
@@ -2055,6 +2196,12 @@ static int set_user_dir(const char *root, enum connman_storage_dir_type type,
 	}
 
 out:
+	if (euid) {
+		if (storage_change_effective_user(old_euid, NULL) < 0)
+			connman_error("failed to change back to uid %u",
+								old_euid);
+	}
+
 	if (err)
 		change_storage_dir(NULL, type, prepare_only);
 
@@ -2301,7 +2448,7 @@ static void change_user_reply(DBusPendingCall *call, void *user_data)
 	/* Preparations are done prior to D-Bus message to vpnd */
 	if (!data->prepare_only) {
 		err = set_user_dir(data->path, STORAGE_DIR_TYPE_MAIN,
-					data->prepare_only);
+					data->uid, data->prepare_only);
 		if (err)
 			goto err;
 	}
@@ -2322,8 +2469,8 @@ static void change_user_reply(DBusPendingCall *call, void *user_data)
 err:
 	/* When preparing revert to root user if vpnd fails to change user. */
 	if (data->prepare_only) {
-		set_user_dir(NULL, STORAGE_DIR_TYPE_MAIN, false);
 		data->uid = geteuid();
+		set_user_dir(NULL, STORAGE_DIR_TYPE_MAIN, data->uid, false);
 		storage_change_uid(data->uid);
 	}
 
@@ -2521,7 +2668,7 @@ static DBusMessage *change_user_vpn(DBusConnection *conn,
 
 	DBG("path \"%s\"", path);
 
-	err = set_user_dir(path, STORAGE_DIR_TYPE_VPN, false);
+	err = set_user_dir(path, STORAGE_DIR_TYPE_VPN, uid, false);
 	switch (err) {
 	case 0:
 		break;
@@ -2596,7 +2743,7 @@ int __connman_storage_change_user(uid_t uid,
 	 */
 	if (user_data->prepare_only) {
 		err = set_user_dir(user_data->path, STORAGE_DIR_TYPE_MAIN,
-					user_data->prepare_only);
+					uid, user_data->prepare_only);
 		if (err)
 			goto out;
 	}
@@ -2609,8 +2756,9 @@ out:
 		 * is not successful revert back to root user in connmand.
 		 */
 		if (err != -EINPROGRESS) {
-			set_user_dir(NULL, STORAGE_DIR_TYPE_MAIN, false);
 			user_data->uid = geteuid();
+			set_user_dir(NULL, STORAGE_DIR_TYPE_MAIN,
+							user_data->uid, false);
 		}
 
 		/* Inform the caller twice when preparing */
@@ -2646,10 +2794,11 @@ static void result_cb(uid_t uid, int err, void *user_data)
 		DBG("user change to %u is in progress", uid);
 		break;
 	default:
+		uid_t euid = geteuid();
 		connman_error("changing uid %u to vpnd failed (err: %d), "
-				"reset to uid %u", uid, err, geteuid());
-		set_user_dir(NULL, STORAGE_DIR_TYPE_MAIN, false);
-		storage_change_uid(geteuid());
+				"reset to uid %u", uid, err, euid);
+		set_user_dir(NULL, STORAGE_DIR_TYPE_MAIN, euid, false);
+		storage_change_uid(euid);
 		break;
 	}
 }
