@@ -853,30 +853,35 @@ static struct passwd passwd_list[] = {
 	{
 		.pw_name = "root",
 		.pw_uid = UID_ROOT,
+		.pw_gid = UID_ROOT,
 		.pw_shell = "/bin/bash",
 		.pw_dir = NULL,
 	},
 	{
 		.pw_name = "user",
 		.pw_uid = UID_USER,
+		.pw_gid = UID_USER,
 		.pw_shell = "/bin/sh",
 		.pw_dir = NULL,
 	},
 	{
 		.pw_name = "user2",
 		.pw_uid = UID_USER2,
+		.pw_gid = UID_USER2,
 		.pw_shell = "/usr/bin/sh",
 		.pw_dir = NULL,
 	},
 	{
 		.pw_name = "invalid",
 		.pw_uid = UID_INVALID,
+		.pw_gid = UID_INVALID,
 		.pw_shell = "/usr/bin/nologin",
 		.pw_dir = NULL,
 	},
 	{
 		.pw_name = "http",
 		.pw_uid = UID_HTTP,
+		.pw_gid = UID_HTTP,
 		.pw_shell = "/bin/false",
 		.pw_dir = NULL,
 	}
@@ -923,9 +928,45 @@ static void clean_pwd()
 	}
 }
 
+uid_t euid = 0;
+gid_t egid = 0;
+
 uid_t geteuid(void)
 {
-	return 0;
+	return euid;
+}
+
+gid_t getegid(void)
+{
+	return egid;
+}
+
+int seteuid(uid_t uid)
+{
+	int i;
+
+	for (i = 0; i < G_N_ELEMENTS(passwd_list); i++) {
+		if (passwd_list[i].pw_uid == uid) {
+			euid = uid;
+			return 0;
+		}
+	}
+
+	return -ENOENT;
+}
+
+int setegid(gid_t gid)
+{
+	int i;
+
+	for (i = 0; i < G_N_ELEMENTS(passwd_list); i++) {
+		if (passwd_list[i].pw_gid == gid) {
+			egid = gid;
+			return 0;
+		}
+	}
+
+	return -ENOENT;
 }
 
 static char *user_shells[] = { "/bin/sh", "/bin/bash", "/usr/bin/sh",
