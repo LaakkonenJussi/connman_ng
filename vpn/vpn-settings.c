@@ -33,11 +33,20 @@
 #include "vpn.h"
 
 #define DEFAULT_INPUT_REQUEST_TIMEOUT 300 * 1000
-#define PLUGIN_CONFIGDIR CONFIGDIR "/vpn-plugin"
+#define DEFAULT_STORAGE_DIR_PERMISSIONS (0700)
+#define DEFAULT_STORAGE_FILE_PERMISSIONS (0600)
+#define DEFAULT_UMASK (0077)
+
+#define PLUGIN_CONFIGDIR "vpn-plugin"
 #define VPN_GROUP "DACPrivileges"
 
 static struct {
 	unsigned int timeout_inputreq;
+	char *storage_root;
+	char *state_dir;
+	mode_t storage_dir_permissions;
+	mode_t storage_file_permissions;
+	mode_t umask;
 	char *binary_user;
 	char *binary_group;
 	char **binary_supplementary_groups;
@@ -52,6 +61,35 @@ struct vpn_plugin_data {
 
 GHashTable *plugin_hash = NULL;
 static char *configdir = NULL;
+
+const char *vpn_settings_get_state_dir()
+{
+	return connman_vpn_settings.state_dir ?
+				connman_vpn_settings.state_dir :
+				DEFAULT_VPN_STATEDIR;
+}
+
+const char *__vpn_settings_get_storage_root()
+{
+	return connman_vpn_settings.storage_root ?
+				connman_vpn_settings.storage_root :
+				DEFAULT_STORAGE_ROOT;
+}
+
+mode_t __vpn_settings_get_storage_dir_permissions()
+{
+	return connman_vpn_settings.storage_dir_permissions;
+}
+
+mode_t __vpn_settings_get_storage_file_permissions()
+{
+	return connman_vpn_settings.storage_file_permissions;
+}
+
+mode_t __vpn_settings_get_umask()
+{
+	return connman_vpn_settings.umask;
+}
 
 bool vpn_settings_is_system_user(const char *user)
 {
@@ -157,6 +195,29 @@ static char **get_string_list(GKeyFile *config, const char *group,
 	return str;
 }
 
+static gboolean get_perm(GKeyFile *config, const char *group,
+		const char *key, mode_t *perm)
+{
+	gboolean ok = FALSE;
+	char *str = g_key_file_get_string(config, group, key, NULL);
+	if (str) {
+		/*
+		 * Some people are thinking that # is a comment
+		 * anywhere on the line, not just at the beginning
+		 */
+		unsigned long val;
+		char *comment = strchr(str, '#');
+		if (comment) *comment = 0;
+		val = strtoul(g_strstrip(str), NULL, 0);
+		if (val > 0 && !(val & ~0777UL)) {
+			*perm = (mode_t)val;
+			ok = TRUE;
+		}
+		g_free(str);
+	}
+	return ok;
+}
+
 static void parse_config(GKeyFile *config, const char *file)
 {
 	const char *group = "General";
@@ -176,6 +237,24 @@ static void parse_config(GKeyFile *config, const char *file)
 		connman_vpn_settings.timeout_inputreq = timeout * 1000;
 
 	g_clear_error(&error);
+
+	str = get_string(config, group,	"StorageRoot");
+	if (str) {
+		g_free(connman_vpn_settings.storage_root);
+		connman_vpn_settings.storage_root = str;
+	}
+
+	str = get_string(config, group, "StateDirectory");
+	if (str) {
+		g_free(connman_vpn_settings.state_dir);
+		connman_vpn_settings.state_dir = str;
+	}
+
+	get_perm(config, group, "StorageDirPermissions",
+				&connman_vpn_settings.storage_dir_permissions);
+	get_perm(config, group, "StorageFilePermissions",
+				&connman_vpn_settings.storage_file_permissions);
+	get_perm(config, group, "Umask", &connman_vpn_settings.umask);
 
 	str = get_string(config, VPN_GROUP, "User");
 	if (str) {
@@ -332,6 +411,8 @@ int __vpn_settings_init(const char *file, const char *dir)
 
 void __vpn_settings_cleanup()
 {
+	g_free(connman_vpn_settings.storage_root);
+	g_free(connman_vpn_settings.state_dir);
 	g_free(connman_vpn_settings.binary_user);
 	g_free(connman_vpn_settings.binary_group);
 	g_strfreev(connman_vpn_settings.binary_supplementary_groups);
