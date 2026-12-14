@@ -68,6 +68,7 @@ extern "C" {
 #define CONF_STORAGE_ROOT_PERMISSIONS           "StorageRootPermissions"
 #define CONF_STORAGE_DIR_PERMISSIONS            "StorageDirPermissions"
 #define CONF_STORAGE_FILE_PERMISSIONS           "StorageFilePermissions"
+#define CONF_USER_STORAGE_DIR                   "UserStorage"
 #define CONF_UMASK                              "Umask"
 #define CONF_OPTION_WIFI                        "wifi"
 

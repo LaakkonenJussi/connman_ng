@@ -1054,6 +1054,16 @@ static struct config_option config_options[] = {
 		.error_cb = NULL,
 		.multiplier = 0
 	},
+	/* "UserStorage" */
+	{
+		.opt_key = CONF_USER_STORAGE_DIR,
+		.opt_type = CONF_TYPE_STR,
+		.opt_return_type = CONF_TYPE_STR,
+		.default_val.str_val = DEFAULT_USER_STORAGE,
+		.parser.parse_str_cb = NULL,
+		.error_cb = NULL,
+		.multiplier = 0
+	},
 	/* "StorageRootPermissions" */
 	{
 		.opt_key = CONF_STORAGE_ROOT_PERMISSIONS,
