@@ -43,6 +43,7 @@
 
 #define DEFAULT_INPUT_REQUEST_TIMEOUT (120 * 1000)
 #define DEFAULT_BROWSER_LAUNCH_TIMEOUT (300 * 1000)
+#define DEFAULT_STOGAGE_ROOT_PERMISSIONS (0755)
 #define DEFAULT_STORAGE_DIR_PERMISSIONS (0700)
 #define DEFAULT_STORAGE_FILE_PERMISSIONS (0600)
 #define DEFAULT_UMASK (0077)
@@ -1050,6 +1051,16 @@ static struct config_option config_options[] = {
 		.opt_return_type = CONF_TYPE_STR,
 		.default_val.str_val = DEFAULT_STORAGE_ROOT,
 		.parser.parse_str_cb = NULL,
+		.error_cb = NULL,
+		.multiplier = 0
+	},
+	/* "StorageRootPermissions" */
+	{
+		.opt_key = CONF_STORAGE_ROOT_PERMISSIONS,
+		.opt_type = CONF_TYPE_MODE,
+		.opt_return_type = CONF_TYPE_MODE,
+		.default_val.mode_val = DEFAULT_STOGAGE_ROOT_PERMISSIONS,
+		.parser.parse_mode_cb = parse_perm,
 		.error_cb = NULL,
 		.multiplier = 0
 	},

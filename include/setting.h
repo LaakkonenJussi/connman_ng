@@ -65,6 +65,7 @@ extern "C" {
 #define CONF_RESOLV_CONF                        "ResolvConf"
 #define CONF_FALLBACK_DEVICE_TYPES              "FallbackDeviceTypes"
 #define CONF_STORAGE_ROOT                       "StorageRoot"
+#define CONF_STORAGE_ROOT_PERMISSIONS           "StorageRootPermissions"
 #define CONF_STORAGE_DIR_PERMISSIONS            "StorageDirPermissions"
 #define CONF_STORAGE_FILE_PERMISSIONS           "StorageFilePermissions"
 #define CONF_UMASK                              "Umask"
