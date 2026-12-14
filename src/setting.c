@@ -43,6 +43,9 @@
 
 #define DEFAULT_INPUT_REQUEST_TIMEOUT (120 * 1000)
 #define DEFAULT_BROWSER_LAUNCH_TIMEOUT (300 * 1000)
+#define DEFAULT_STORAGE_DIR_PERMISSIONS (0700)
+#define DEFAULT_STORAGE_FILE_PERMISSIONS (0600)
+#define DEFAULT_UMASK (0077)
 
 #define DEFAULT_ONLINE_CHECK_IPV4_URL "http://ipv4.connman.net/online/status.html"
 #define DEFAULT_ONLINE_CHECK_IPV6_URL "http://ipv6.connman.net/online/status.html"
@@ -104,7 +107,8 @@ enum option_type {
 	CONF_TYPE_STRARR,
 	CONF_TYPE_BOOL,
 	CONF_TYPE_DOUBLE,
-	CONF_TYPE_HASHTABLE
+	CONF_TYPE_HASHTABLE,
+	CONF_TYPE_MODE
 };
 
 /* Union for storing the values */
@@ -116,6 +120,7 @@ union config_value {
 	char **str_array_val;
 	unsigned int *uint_array_val;
 	GHashTable *hash_table_val;
+	mode_t mode_val;
 };
 
 /* Callback for checking if value is acceptable */
@@ -130,6 +135,9 @@ typedef uint* (*parse_uint_list_callback)(char **list, gsize len);
 /* Callback for parsing string list into hashtable. */
 typedef GHashTable* (*parse_hashtable_callback)(char **list, gsize len);
 
+/* Callback for parsing mode_t permission */
+typedef gboolean (*parse_mode_callback)(const char *value, mode_t *perm);
+
 /* Error callback */
 typedef int (*error_callback)(void);
 
@@ -138,6 +146,7 @@ union parse_callback {
 	parse_list_callback parse_list_cb;
 	parse_uint_list_callback parse_uint_list_cb;
 	parse_hashtable_callback parse_hashtable_cb;
+	parse_mode_callback parse_mode_cb;
 };
 
 /*
@@ -155,6 +164,7 @@ union parse_callback {
  * 	parse_list_cb		Parse a string list: CONF_TYPE_STRARR
  * 	parse_uint_list_cb	Parse int list: CONF_TYPE_UINTARR
  * 	parse_hashtable_cb	Parse a hash table: CONF_TYPE_HASHTABLE
+ * 	parse_mode_cb		Parse mode_t type from a string: CONF_TYPE_MODE
  * error_cb		Error callback when check_str_cb fails
  * multiplier		For CONF_TYPE_UINT and CONF_TYPE_DOUBLE correlation
  *
@@ -293,6 +303,36 @@ static GHashTable *parse_fallback_device_types(char **devtypes, gsize len)
 	return NULL;
 }
 
+static gboolean parse_perm(const char *str, mode_t *perm)
+{
+	char *comment;
+	char *str_copy;
+	unsigned long val;
+	gboolean ok = FALSE;
+
+	if (!str || !*str)
+		return 0;
+
+	str_copy = g_strdup(str);
+	/*
+	 * Some people are thinking that # is a comment
+	 * anywhere on the line, not just at the beginning
+	 */
+	comment = strchr(str_copy, '#');
+	if (comment)
+		*comment = 0;
+
+	val = strtoul(g_strstrip(str_copy), NULL, 0);
+	if (val > 0 && !(val & ~0777UL)) {
+		*perm = (mode_t)val;
+		ok = TRUE;
+	}
+
+	g_free(str_copy);
+
+	return ok;
+}
+
 /* Find option by key */
 static struct config_option *config_option_lookup(const char *key)
 {
@@ -386,6 +426,23 @@ unsigned int connman_timeout_browser_launch(void)
 	return connman_setting_get_uint(CONF_TIMEOUT_BROWSERLAUNCH);
 }
 
+mode_t connman_setting_get_fs_mode(const char *key)
+{
+	struct config_option *opt;
+
+	if (!key)
+		return 0;
+
+	opt = config_option_lookup(key);
+	if (!opt || opt->opt_type != CONF_TYPE_MODE)
+		return 0;
+
+	if (opt->current_val.mode_val)
+		return opt->current_val.mode_val;
+
+	return opt->default_val.mode_val;
+}
+
 /* Type-safe value setters */
 static void set_bool_value(struct config_option *opt, bool value)
 {
@@ -452,6 +509,14 @@ static void set_hash_table_value(struct config_option *opt, GHashTable *value)
 		g_hash_table_destroy(opt->current_val.hash_table_val);
 
 	opt->current_val.hash_table_val = g_hash_table_ref(value);
+}
+
+static void set_mode_value(struct config_option *opt, mode_t perm)
+{
+	if (opt->opt_type != CONF_TYPE_MODE)
+		return;
+
+	opt->current_val.mode_val = perm;
 }
 
 /* Internal helper-wrappers */
@@ -978,6 +1043,47 @@ static struct config_option config_options[] = {
 		.error_cb = NULL,
 		.multiplier = 0
 	},
+	/* "StorageRoot" */
+	{
+		.opt_key = CONF_STORAGE_ROOT,
+		.opt_type = CONF_TYPE_STR,
+		.opt_return_type = CONF_TYPE_STR,
+		.default_val.str_val = DEFAULT_STORAGE_ROOT,
+		.parser.parse_str_cb = NULL,
+		.error_cb = NULL,
+		.multiplier = 0
+	},
+	/* "StorageDirPermissions" */
+	{
+		.opt_key = CONF_STORAGE_DIR_PERMISSIONS,
+		.opt_type = CONF_TYPE_MODE,
+		.opt_return_type = CONF_TYPE_MODE,
+		.default_val.mode_val = DEFAULT_STORAGE_DIR_PERMISSIONS,
+		.parser.parse_mode_cb = parse_perm,
+		.error_cb = NULL,
+		.multiplier = 0
+	},
+	/* "StorageFilePermissions" */
+	{
+		.opt_key = CONF_STORAGE_FILE_PERMISSIONS,
+		.opt_type = CONF_TYPE_MODE,
+		.opt_return_type = CONF_TYPE_MODE,
+		.default_val.mode_val = DEFAULT_STORAGE_FILE_PERMISSIONS,
+		.parser.parse_mode_cb = parse_perm,
+		.error_cb = NULL,
+		.multiplier = 0
+	},
+	/* "Umask" */
+	{
+		.opt_key = CONF_UMASK,
+		.opt_type = CONF_TYPE_MODE,
+		.opt_return_type = CONF_TYPE_MODE,
+		.default_val.mode_val = DEFAULT_UMASK,
+		.parser.parse_mode_cb = parse_perm,
+		.error_cb = NULL,
+		.multiplier = 0
+	},
+	/* "EnableLoginManager" */
 
 	{ 0 }
 };
@@ -1106,6 +1212,20 @@ static void read_config_value(GKeyFile *config, struct config_option *option,
 
 		g_strfreev(list);
 		break;
+	case CONF_TYPE_MODE:
+		str = __connman_config_get_string(config, group,
+						option->opt_key, &error);
+		if (error) {
+			if (option->error_cb)
+				option->error_cb();
+		} else if (option->parser.parse_mode_cb) {
+			mode_t perm = 0;
+			if (option->parser.parse_mode_cb(str, &perm))
+				set_mode_value(option, perm);
+		}
+
+		g_free(str);
+		break;
 	}
 
 	g_clear_error(&error);
@@ -1190,6 +1310,7 @@ static void initialize_default_values()
 			case CONF_TYPE_BOOL:
 			case CONF_TYPE_UINT:
 			case CONF_TYPE_DOUBLE:
+			case CONF_TYPE_MODE:
 				opt->current_val = opt->default_val;
 				break;
 			case CONF_TYPE_UINTARR:
@@ -1346,6 +1467,8 @@ void __connman_setting_cleanup()
 					opt->current_val.hash_table_val);
 
 			opt->current_val.hash_table_val = NULL;
+			break;
+		case CONF_TYPE_MODE:
 			break;
 		default:
 			break;
