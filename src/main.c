@@ -97,7 +97,6 @@ static void check_config(GKeyFile *config, const char *file)
 	g_strfreev(keys);
 }
 
-
 static int config_init(const char *file, bool mainconfig, bool append)
 {
 	GKeyFile *config;
@@ -282,6 +281,14 @@ static GOptionEntry options[] = {
 	{ NULL },
 };
 
+static struct connman_storage_callbacks storage_callbacks = {
+	.pre =		__connman_technology_disable_all,
+	.unload =	__connman_service_unload_services,
+	.load =		__connman_service_load_services,
+	.post =		__connman_technology_enable_from_config,
+	.uid_changed =	__connman_notifier_storage_uid_changed,
+};
+
 int main(int argc, char *argv[])
 {
 	GOptionContext *context;
@@ -318,14 +325,6 @@ int main(int argc, char *argv[])
 		}
 	}
 
-	if (mkdir(STORAGEDIR, S_IRUSR | S_IWUSR | S_IXUSR |
-				S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH) < 0) {
-		if (errno != EEXIST)
-			perror("Failed to create storage directory");
-	}
-
-	umask(0077);
-
 	main_loop = g_main_loop_new(NULL, FALSE);
 
 	signal = setup_signalfd();
@@ -354,6 +353,42 @@ int main(int argc, char *argv[])
 	else
 		config_init(option_config, true, false);
 
+	__connman_inotify_init();
+	__connman_storage_init(connman_setting_get_string(
+						CONF_STORAGE_ROOT),
+				connman_setting_get_string(
+						CONF_USER_STORAGE_DIR),
+				connman_setting_get_fs_mode(
+						CONF_STORAGE_DIR_PERMISSIONS),
+				connman_setting_get_fs_mode(
+						CONF_STORAGE_FILE_PERMISSIONS));
+
+	fs_err = __connman_storage_create_dir(connman_setting_get_string(
+						CONF_STORAGE_ROOT),
+				connman_setting_get_fs_mode(
+						CONF_STORAGE_ROOT_PERMISSIONS));
+	if (fs_err)
+		connman_error("failed to create storage root %s: %s "
+					"settings cannot be saved.",
+					connman_setting_get_string(
+							CONF_STORAGE_ROOT),
+					strerror(-fs_err));
+
+	fs_err = __connman_storage_create_dir(STORAGEDIR,
+				connman_setting_get_fs_mode(
+					CONF_STORAGE_DIR_PERMISSIONS));
+	if (fs_err) {
+		connman_error("failed to create storage directory %s: %s "
+					"settings cannot be saved",
+					STORAGEDIR, strerror(-fs_err));
+	} else {
+		if (__connman_storage_register_dbus(STORAGE_DIR_TYPE_MAIN,
+					&storage_callbacks))
+			connman_error("failed to register storage D-Bus");
+	}
+
+	umask(connman_setting_get_fs_mode(CONF_UMASK));
+
 	fs_err = util_read_config_files_from(CONFIGMAINDIR, CONFIGSUFFIX,
 				NULL, config_read);
 	if (fs_err && fs_err != -ENOTDIR)
@@ -361,8 +396,9 @@ int main(int argc, char *argv[])
 				CONFIGMAINDIR, strerror(-fs_err));
 
 	__connman_setting_log();
+
+	__connman_login_manager_init();
 	__connman_util_init();
-	__connman_inotify_init();
 	__connman_technology_init();
 	__connman_notifier_init();
 	__connman_agent_init();
@@ -448,6 +484,8 @@ int main(int argc, char *argv[])
 	__connman_ipconfig_cleanup();
 	__connman_notifier_cleanup();
 	__connman_technology_cleanup();
+	__connman_login_manager_cleanup();
+	__connman_storage_cleanup();
 	__connman_inotify_cleanup();
 
 	__connman_util_cleanup();

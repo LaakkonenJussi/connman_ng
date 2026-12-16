@@ -64,7 +64,12 @@ extern "C" {
 #define CONF_REGDOM_FOLLOWS_TIMEZONE            "RegdomFollowsTimezone"
 #define CONF_RESOLV_CONF                        "ResolvConf"
 #define CONF_FALLBACK_DEVICE_TYPES              "FallbackDeviceTypes"
-
+#define CONF_STORAGE_ROOT                       "StorageRoot"
+#define CONF_STORAGE_ROOT_PERMISSIONS           "StorageRootPermissions"
+#define CONF_STORAGE_DIR_PERMISSIONS            "StorageDirPermissions"
+#define CONF_STORAGE_FILE_PERMISSIONS           "StorageFilePermissions"
+#define CONF_USER_STORAGE_DIR                   "UserStorage"
+#define CONF_UMASK                              "Umask"
 #define CONF_OPTION_WIFI                        "wifi"
 
 #define GENERAL_GROUP "General"
